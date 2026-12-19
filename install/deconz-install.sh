@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Copyright (c) 2021-2025 tteck
+# Copyright (c) 2021-2026 tteck
 # Author: tteck (tteckster)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 # Source: https://www.phoscon.de/en/conbee2/software#deconz
@@ -14,17 +14,22 @@ network_check
 update_os
 
 msg_info "Setting Phoscon Repository"
-VERSION="$(awk -F'=' '/^VERSION_CODENAME=/{ print $NF }' /etc/os-release)"
-curl -fsSL "http://phoscon.de/apt/deconz.pub.key" >/etc/apt/trusted.gpg.d/deconz.pub.asc
-echo "deb [arch=amd64] http://phoscon.de/apt/deconz $VERSION main" >/etc/apt/sources.list.d/deconz.list
+setup_deb822_repo \
+  "deconz" \
+  "https://phoscon.de/apt/deconz.pub.key" \
+  "https://phoscon.de/apt/deconz" \
+  "generic"
 msg_ok "Setup Phoscon Repository"
 
 msg_info "Installing deConz"
-libssl=$(curl -fsSL "http://security.ubuntu.com/ubuntu/pool/main/o/openssl/" | grep -o 'libssl1\.1_1\.1\.1f-1ubuntu2\.2[^"]*amd64\.deb' | head -n1)
-curl -fsSL "http://security.ubuntu.com/ubuntu/pool/main/o/openssl/$libssl" -o "$libssl"
-$STD dpkg -i "$libssl"
-$STD apt-get update
-$STD apt-get install -y deconz
+mirror="$(arch_resolve "https://security.ubuntu.com/ubuntu" "https://ports.ubuntu.com/ubuntu-ports")"
+libssl="$(curl -fsSL --proto '=https' "${mirror}/dists/focal-security/main/binary-$(arch_resolve)/Packages.gz" | gunzip | awk '/^Package: libssl1\.1$/ {p = 1} p && !f && /^Filename:/ {print $2; f = 1}')"
+curl -fsSL --proto '=https' "${mirror}/${libssl}" -o /tmp/libssl1.1.deb
+$STD dpkg -i /tmp/libssl1.1.deb
+$STD apt install -y deconz
+# The service runs as root; the postinst file caps break exec in privileged Incus containers
+setcap -r /usr/bin/deCONZ 2>/dev/null || true
+rm -f /tmp/libssl1.1.deb
 msg_ok "Installed deConz"
 
 msg_info "Creating Service"
@@ -49,11 +54,6 @@ msg_ok "Created Service"
 
 motd_ssh
 customize
-
-msg_info "Cleaning up"
-rm -rf "$libssl"
-$STD apt-get -y autoremove
-$STD apt-get -y autoclean
-msg_ok "Cleaned"
+cleanup_lxc
 
 # Modified by surgeon https://github.com/bketelsen/surgeon
